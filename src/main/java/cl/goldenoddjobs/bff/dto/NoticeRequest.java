@@ -1,5 +1,6 @@
 package cl.goldenoddjobs.bff.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -11,27 +12,31 @@ public class NoticeRequest {
     @NotNull
     private UUID eventId;
 
+    @JsonProperty("destinatarioSub")
     @NotBlank
-    private String destinatarioSub;
+    private String recipientSub;
 
+    @JsonProperty("tipo")
     @Size(max = 60)
-    private String tipo;
+    private String type;
 
+    @JsonProperty("titulo")
     @NotBlank
     @Size(max = 200)
-    private String titulo;
+    private String title;
 
+    @JsonProperty("mensaje")
     @Size(max = 1000)
-    private String mensaje;
+    private String message;
 
     public UUID getEventId() { return eventId; }
     public void setEventId(UUID eventId) { this.eventId = eventId; }
-    public String getDestinatarioSub() { return destinatarioSub; }
-    public void setDestinatarioSub(String destinatarioSub) { this.destinatarioSub = destinatarioSub; }
-    public String getTipo() { return tipo; }
-    public void setTipo(String tipo) { this.tipo = tipo; }
-    public String getTitulo() { return titulo; }
-    public void setTitulo(String titulo) { this.titulo = titulo; }
-    public String getMensaje() { return mensaje; }
-    public void setMensaje(String mensaje) { this.mensaje = mensaje; }
+    public String getRecipientSub() { return recipientSub; }
+    public void setRecipientSub(String recipientSub) { this.recipientSub = recipientSub; }
+    public String getType() { return type; }
+    public void setType(String type) { this.type = type; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+    public String getMessage() { return message; }
+    public void setMessage(String message) { this.message = message; }
 }

@@ -20,10 +20,10 @@ public class NoticeController {
     }
 
     @PostMapping("/notice")
-    public ResponseEntity<Map<String, Object>> notice(@RequestBody @Valid NoticeRequest req) {
-        boolean creada = noticeService.registrar(req);
+    public ResponseEntity<Map<String, Object>> notice(@RequestBody @Valid NoticeRequest request) {
+        boolean created = noticeService.register(request);
         return ResponseEntity
-                .status(creada ? HttpStatus.CREATED : HttpStatus.OK)
-                .body(Map.of("recibido", true, "duplicado", !creada, "eventId", req.getEventId()));
+                .status(created ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(Map.of("recibido", true, "duplicado", !created, "eventId", request.getEventId()));
     }
 }

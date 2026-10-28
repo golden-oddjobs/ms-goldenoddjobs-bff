@@ -26,23 +26,23 @@ public class ApiSecretFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String path = request.getRequestURI();
-        boolean requiere = path.equals("/api/notice")
+        boolean secretRequired = path.equals("/api/notice")
                 || (enforceOnAll && path.startsWith("/api/") && !path.equals("/api/health"));
 
-        if (requiere && !"OPTIONS".equalsIgnoreCase(request.getMethod()) && !secretoValido(request)) {
+        if (secretRequired && !"OPTIONS".equalsIgnoreCase(request.getMethod()) && !hasValidSecret(request)) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType("application/json");
-            response.getWriter().write("{\"error\":\"x-api-secret invalido o ausente\"}");
+            response.getWriter().write("{\"error\":\"invalid or missing x-api-secret\"}");
             return;
         }
         chain.doFilter(request, response);
     }
 
-    private boolean secretoValido(HttpServletRequest request) {
-        String recibido = request.getHeader(HEADER);
-        if (recibido == null || secret.length == 0) {
+    private boolean hasValidSecret(HttpServletRequest request) {
+        String received = request.getHeader(HEADER);
+        if (received == null || secret.length == 0) {
             return false;
         }
-        return MessageDigest.isEqual(secret, recibido.getBytes(StandardCharsets.UTF_8));
+        return MessageDigest.isEqual(secret, received.getBytes(StandardCharsets.UTF_8));
     }
 }

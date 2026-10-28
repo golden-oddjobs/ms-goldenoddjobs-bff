@@ -1,8 +1,8 @@
 package cl.goldenoddjobs.bff.service;
 
 import cl.goldenoddjobs.bff.dto.NoticeRequest;
-import cl.goldenoddjobs.bff.model.Notificacion;
-import cl.goldenoddjobs.bff.repository.NotificacionRepository;
+import cl.goldenoddjobs.bff.model.Notification;
+import cl.goldenoddjobs.bff.repository.NotificationRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -15,40 +15,40 @@ import static org.mockito.Mockito.*;
 class NoticeServiceTest {
 
     private NoticeRequest request(UUID id) {
-        NoticeRequest r = new NoticeRequest();
-        r.setEventId(id);
-        r.setDestinatarioSub("sub-1");
-        r.setTitulo("Informe listo");
-        return r;
+        NoticeRequest request = new NoticeRequest();
+        request.setEventId(id);
+        request.setRecipientSub("sub-1");
+        request.setTitle("Informe listo");
+        return request;
     }
 
     @Test
-    void creaLaNotificacionLaPrimeraVez() {
-        NotificacionRepository repo = mock(NotificacionRepository.class);
+    void createsTheNotificationTheFirstTime() {
+        NotificationRepository repository = mock(NotificationRepository.class);
         UUID id = UUID.randomUUID();
-        when(repo.existsByEventId(id)).thenReturn(false);
+        when(repository.existsByEventId(id)).thenReturn(false);
 
-        assertTrue(new NoticeService(repo).registrar(request(id)));
-        verify(repo).save(any(Notificacion.class));
+        assertTrue(new NoticeService(repository).register(request(id)));
+        verify(repository).save(any(Notification.class));
     }
 
     @Test
-    void ignoraUnEventoDuplicado() {
-        NotificacionRepository repo = mock(NotificacionRepository.class);
+    void ignoresADuplicateEvent() {
+        NotificationRepository repository = mock(NotificationRepository.class);
         UUID id = UUID.randomUUID();
-        when(repo.existsByEventId(id)).thenReturn(true);
+        when(repository.existsByEventId(id)).thenReturn(true);
 
-        assertFalse(new NoticeService(repo).registrar(request(id)));
-        verify(repo, never()).save(any());
+        assertFalse(new NoticeService(repository).register(request(id)));
+        verify(repository, never()).save(any());
     }
 
     @Test
-    void ignoraLaCarreraConcurrenteDeDosEntregas() {
-        NotificacionRepository repo = mock(NotificacionRepository.class);
+    void ignoresTheConcurrentRaceOfTwoDeliveries() {
+        NotificationRepository repository = mock(NotificationRepository.class);
         UUID id = UUID.randomUUID();
-        when(repo.existsByEventId(id)).thenReturn(false);
-        when(repo.save(any())).thenThrow(new DataIntegrityViolationException("unique"));
+        when(repository.existsByEventId(id)).thenReturn(false);
+        when(repository.save(any())).thenThrow(new DataIntegrityViolationException("unique"));
 
-        assertFalse(new NoticeService(repo).registrar(request(id)));
+        assertFalse(new NoticeService(repository).register(request(id)));
     }
 }

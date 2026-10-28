@@ -10,55 +10,55 @@ import static org.mockito.Mockito.*;
 
 class ApiSecretFilterTest {
 
-    private MockHttpServletRequest req(String method, String path, String secret) {
-        MockHttpServletRequest r = new MockHttpServletRequest(method, path);
-        if (secret != null) r.addHeader(ApiSecretFilter.HEADER, secret);
-        return r;
+    private MockHttpServletRequest request(String method, String path, String secret) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        if (secret != null) request.addHeader(ApiSecretFilter.HEADER, secret);
+        return request;
     }
 
     @Test
-    void noticeSinSecretoDa401() throws Exception {
-        MockHttpServletResponse res = new MockHttpServletResponse();
+    void noticeWithoutSecretReturns401() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
-        new ApiSecretFilter("s3cr3t", false).doFilter(req("POST", "/api/notice", null), res, chain);
-        assertEquals(401, res.getStatus());
+        new ApiSecretFilter("s3cr3t", false).doFilter(request("POST", "/api/notice", null), response, chain);
+        assertEquals(401, response.getStatus());
         verifyNoInteractions(chain);
     }
 
     @Test
-    void noticeConSecretoIncorrectoDa401() throws Exception {
-        MockHttpServletResponse res = new MockHttpServletResponse();
-        new ApiSecretFilter("s3cr3t", false).doFilter(req("POST", "/api/notice", "otro"), res, mock(FilterChain.class));
-        assertEquals(401, res.getStatus());
+    void noticeWithWrongSecretReturns401() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        new ApiSecretFilter("s3cr3t", false).doFilter(request("POST", "/api/notice", "other"), response, mock(FilterChain.class));
+        assertEquals(401, response.getStatus());
     }
 
     @Test
-    void noticeConSecretoCorrectoPasa() throws Exception {
-        MockHttpServletResponse res = new MockHttpServletResponse();
+    void noticeWithCorrectSecretPasses() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
-        MockHttpServletRequest r = req("POST", "/api/notice", "s3cr3t");
-        new ApiSecretFilter("s3cr3t", false).doFilter(r, res, chain);
-        verify(chain).doFilter(r, res);
+        MockHttpServletRequest request = request("POST", "/api/notice", "s3cr3t");
+        new ApiSecretFilter("s3cr3t", false).doFilter(request, response, chain);
+        verify(chain).doFilter(request, response);
     }
 
     @Test
-    void otrasRutasNoPidenSecretoSalvoModoEstricto() throws Exception {
+    void otherRoutesOnlyRequireSecretInStrictMode() throws Exception {
         FilterChain chain = mock(FilterChain.class);
-        MockHttpServletRequest r = req("GET", "/api/informes", null);
-        new ApiSecretFilter("s3cr3t", false).doFilter(r, new MockHttpServletResponse(), chain);
-        verify(chain).doFilter(eq(r), any());
+        MockHttpServletRequest request = request("GET", "/api/informes", null);
+        new ApiSecretFilter("s3cr3t", false).doFilter(request, new MockHttpServletResponse(), chain);
+        verify(chain).doFilter(eq(request), any());
 
-        MockHttpServletResponse res = new MockHttpServletResponse();
-        new ApiSecretFilter("s3cr3t", true).doFilter(req("GET", "/api/informes", null), res, mock(FilterChain.class));
-        assertEquals(401, res.getStatus());
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        new ApiSecretFilter("s3cr3t", true).doFilter(request("GET", "/api/informes", null), response, mock(FilterChain.class));
+        assertEquals(401, response.getStatus());
     }
 
     @Test
-    void healthYPreflightSiemprePasan() throws Exception {
+    void healthAndPreflightAlwaysPass() throws Exception {
         FilterChain chain = mock(FilterChain.class);
-        ApiSecretFilter f = new ApiSecretFilter("s3cr3t", true);
-        f.doFilter(req("GET", "/api/health", null), new MockHttpServletResponse(), chain);
-        f.doFilter(req("OPTIONS", "/api/notice", null), new MockHttpServletResponse(), chain);
+        ApiSecretFilter filter = new ApiSecretFilter("s3cr3t", true);
+        filter.doFilter(request("GET", "/api/health", null), new MockHttpServletResponse(), chain);
+        filter.doFilter(request("OPTIONS", "/api/notice", null), new MockHttpServletResponse(), chain);
         verify(chain, times(2)).doFilter(any(), any());
     }
 }

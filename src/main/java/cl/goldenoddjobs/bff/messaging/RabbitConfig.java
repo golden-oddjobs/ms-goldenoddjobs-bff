@@ -14,28 +14,28 @@ import org.springframework.context.annotation.Configuration;
 public class RabbitConfig {
 
     @Bean
-    public FanoutExchange informeExchange(@Value("${messaging.rabbit.exchange}") String name) {
+    public FanoutExchange reportExchange(@Value("${messaging.rabbit.exchange}") String name) {
         return new FanoutExchange(name, true, false);
     }
 
     @Bean
-    public Queue informeQueue(@Value("${messaging.rabbit.queue-informe}") String name) {
+    public Queue reportQueue(@Value("${messaging.rabbit.queue-report}") String name) {
         return QueueBuilder.durable(name).build();
     }
 
     @Bean
-    public Queue dbInformeQueue(@Value("${messaging.rabbit.queue-db}") String name) {
+    public Queue dbReportQueue(@Value("${messaging.rabbit.queue-db}") String name) {
         return QueueBuilder.durable(name).build();
     }
 
     @Bean
-    public Binding informeBinding(Queue informeQueue, FanoutExchange informeExchange) {
-        return BindingBuilder.bind(informeQueue).to(informeExchange);
+    public Binding reportBinding(Queue reportQueue, FanoutExchange reportExchange) {
+        return BindingBuilder.bind(reportQueue).to(reportExchange);
     }
 
     @Bean
-    public Binding dbInformeBinding(Queue dbInformeQueue, FanoutExchange informeExchange) {
-        return BindingBuilder.bind(dbInformeQueue).to(informeExchange);
+    public Binding dbReportBinding(Queue dbReportQueue, FanoutExchange reportExchange) {
+        return BindingBuilder.bind(dbReportQueue).to(reportExchange);
     }
 
     @Bean

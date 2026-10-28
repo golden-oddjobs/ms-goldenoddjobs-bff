@@ -1,6 +1,6 @@
 package cl.goldenoddjobs.bff.messaging;
 
-import cl.goldenoddjobs.bff.dto.InformeEvent;
+import cl.goldenoddjobs.bff.dto.ReportEvent;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -15,44 +15,44 @@ import software.amazon.awssdk.services.sns.model.PublishResponse;
 
 @Component
 @ConditionalOnProperty(name = "messaging.provider", havingValue = "sns", matchIfMissing = true)
-public class SnsInformePublisher implements InformePublisher {
+public class SnsReportPublisher implements ReportPublisher {
 
-    private static final Logger log = LoggerFactory.getLogger(SnsInformePublisher.class);
+    private static final Logger log = LoggerFactory.getLogger(SnsReportPublisher.class);
 
     private final SnsClient snsClient;
     private final ObjectMapper objectMapper;
     private final String topicArn;
 
-    public SnsInformePublisher(SnsClient snsClient,
-                               ObjectMapper objectMapper,
-                               @Value("${messaging.sns.topic-arn:}") String topicArn) {
+    public SnsReportPublisher(SnsClient snsClient,
+                              ObjectMapper objectMapper,
+                              @Value("${messaging.sns.topic-arn:}") String topicArn) {
         this.snsClient = snsClient;
         this.objectMapper = objectMapper;
         this.topicArn = topicArn;
     }
 
     @Override
-    public void publicar(InformeEvent evento) {
+    public void publish(ReportEvent event) {
         if (topicArn == null || topicArn.isBlank()) {
-            throw new MensajeriaException("SNS_TOPIC_ARN no está configurado", null);
+            throw new MessagingException("SNS_TOPIC_ARN is not configured", null);
         }
         try {
-            String json = objectMapper.writeValueAsString(evento);
-            PublishResponse resp = snsClient.publish(PublishRequest.builder()
+            String json = objectMapper.writeValueAsString(event);
+            PublishResponse response = snsClient.publish(PublishRequest.builder()
                     .topicArn(topicArn)
-                    .subject(evento.tipo())
+                    .subject(event.type())
                     .message(json)
                     .build());
-            log.info("Evento {} publicado en SNS (messageId={})", evento.eventId(), resp.messageId());
+            log.info("Event {} published to SNS (messageId={})", event.eventId(), response.messageId());
         } catch (JsonProcessingException e) {
-            throw new MensajeriaException("No se pudo serializar el evento", e);
+            throw new MessagingException("Could not serialize the event", e);
         } catch (RuntimeException e) {
-            throw new MensajeriaException("No se pudo publicar en SNS: " + e.getMessage(), e);
+            throw new MessagingException("Could not publish to SNS: " + e.getMessage(), e);
         }
     }
 
     @Override
-    public String proveedor() {
+    public String provider() {
         return "sns";
     }
 }

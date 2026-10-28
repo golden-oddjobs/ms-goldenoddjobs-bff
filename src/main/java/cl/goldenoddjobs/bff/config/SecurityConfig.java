@@ -3,6 +3,7 @@ package cl.goldenoddjobs.bff.config;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Value("${cognito.app-client-id}")
@@ -66,35 +68,35 @@ public class SecurityConfig {
     public JwtDecoder jwtDecoder() {
         NimbusJwtDecoder decoder = (NimbusJwtDecoder) JwtDecoders.fromIssuerLocation(issuerUri);
 
-        OAuth2TokenValidator<Jwt> conIssuerYExpiracion = JwtValidators.createDefaultWithIssuer(issuerUri);
+        OAuth2TokenValidator<Jwt> withIssuerAndExpiry = JwtValidators.createDefaultWithIssuer(issuerUri);
 
-        OAuth2TokenValidator<Jwt> conAudiencia = token -> {
+        OAuth2TokenValidator<Jwt> withAudience = token -> {
             String tokenUse = token.getClaimAsString("token_use");
             String clientId = token.getClaimAsString("client_id");
-            boolean valido = "access".equals(tokenUse) && appClientId.equals(clientId);
-            return valido
+            boolean valid = "access".equals(tokenUse) && appClientId.equals(clientId);
+            return valid
                 ? OAuth2TokenValidatorResult.success()
                 : OAuth2TokenValidatorResult.failure(
-                    new OAuth2Error("invalid_token", "Audiencia (client_id) inválida", null));
+                    new OAuth2Error("invalid_token", "Invalid audience (client_id)", null));
         };
 
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(conIssuerYExpiracion, conAudiencia));
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(withIssuerAndExpiry, withAudience));
         return decoder;
     }
 
     private JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(this::extraerRoles);
+        converter.setJwtGrantedAuthoritiesConverter(this::extractRoles);
         return converter;
     }
 
-    private Collection<GrantedAuthority> extraerRoles(Jwt jwt) {
-        List<String> grupos = jwt.getClaimAsStringList("cognito:groups");
-        if (grupos == null) {
+    private Collection<GrantedAuthority> extractRoles(Jwt jwt) {
+        List<String> groups = jwt.getClaimAsStringList("cognito:groups");
+        if (groups == null) {
             return List.of();
         }
-        return grupos.stream()
-            .map(g -> (GrantedAuthority) new SimpleGrantedAuthority("ROLE_" + g.toUpperCase()))
+        return groups.stream()
+            .map(group -> (GrantedAuthority) new SimpleGrantedAuthority("ROLE_" + group.toUpperCase()))
             .collect(Collectors.toList());
     }
 
@@ -102,7 +104,7 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(Arrays.stream(corsAllowedOrigins.split(","))
-                .map(String::trim).filter(s -> !s.isEmpty()).toList());
+                .map(String::trim).filter(origin -> !origin.isEmpty()).toList());
         configuration.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

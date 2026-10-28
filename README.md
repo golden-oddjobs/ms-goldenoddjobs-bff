@@ -13,8 +13,8 @@ Proyecto del ramo **Desarrollo Cloud Native I (DSY1107)**, Duoc UC.
 
 | Cola | Lambda | Trabajo |
 |---|---|---|
-| 1 | `informe-registrar` (`lambdas/lambda-1-registrar-solicitud`) | Guarda en Supabase **quién** pidió el informe y **cuándo** (tabla `registro_informe`) |
-| 2 | `informe-generar` (`lambdas/lambda-2-generar-informe`) | Lee Supabase, genera el informe en **HTML**, lo **envía por correo** (SES) y marca el informe `GENERADO` |
+| 1 | `informe-registrar` (`lambdas/lambda-1-register-request`) | Guarda en Supabase **quién** pidió el informe y **cuándo** (tabla `registro_informe`) |
+| 2 | `informe-generar` (`lambdas/lambda-2-generate-report`) | Lee Supabase, genera el informe en **HTML**, lo **envía por correo** (Gmail por SMTP) y marca el informe `GENERADO` |
 
 ```mermaid
 flowchart LR
@@ -27,15 +27,16 @@ flowchart LR
     Q2 --> L2["Lambda 2<br/>genera HTML + correo"]
     L1 --> DB[("Supabase")]
     L2 --> DB
-    L2 --> M["Amazon SES"]
+    L2 --> M["Gmail (SMTP)"]
     B --> DB
 ```
 
 ## Seguridad
 
 - **API Gateway** valida el JWT de Cognito antes de dejar pasar la petición.
-- **El BFF solo acepta tráfico del Gateway**: con `BFF_ENFORCE_SECRET_ON_ALL=true` cualquier `/api/**` (menos `/api/health`) sin el header `x-api-secret` correcto recibe `401`. El Gateway agrega ese header con *parameter mapping* en las integraciones del BFF. La comparación es en tiempo constante.
-- **El BFF vuelve a validar el JWT** (firma, issuer, `client_id`, `token_use=access`) y exige el grupo `ADMIN` en `/api/informes` (`403` para cualquier otro rol).
+- **Los servicios solo aceptan tráfico del Gateway**: con `BFF_ENFORCE_SECRET_ON_ALL=true` cualquier `/api/**` (menos `/api/health`) sin el header `x-api-secret` correcto recibe `401`. El Gateway agrega ese header con *parameter mapping* en las integraciones del BFF. La comparación es en tiempo constante.
+- **API key del Gateway**: `x-api-secret` es la API key compartida entre API Gateway y el BFF (los HTTP API de API Gateway no tienen API keys nativas; eso es solo de REST API). Se guarda en `API_SECRET`, nunca en el front ni en el repositorio.
+- **El BFF vuelve a validar el JWT** (firma, issuer, `client_id`, `token_use=access`) y exige el grupo `ADMIN` en `/api/informes` (`403` para cualquier otro rol). La regla está en dos capas: la URL en `SecurityConfig` y `@PreAuthorize("hasRole('ADMIN')")` en cada método de `ReportController`; el botón del front es solo una comodidad, no la seguridad.
 - Credenciales de Supabase y AWS solo por variables de entorno.
 
 ## Endpoints
@@ -69,7 +70,7 @@ Ambas Lambdas son idempotentes por `eventId` y usan `ReportBatchItemFailures`: s
 
 ## Broker intercambiable
 
-El código solo conoce la interfaz `InformePublisher`. `MESSAGING_PROVIDER=sns` (por defecto) publica en SNS. `MESSAGING_PROVIDER=rabbit` publica en un exchange RabbitMQ y los listeners del propio BFF hacen el trabajo; ese modo conserva el comportamiento de la fase anterior y **no envía correo**.
+El código solo conoce la interfaz `ReportPublisher`. `MESSAGING_PROVIDER=sns` (por defecto) publica en SNS. `MESSAGING_PROVIDER=rabbit` publica en un exchange RabbitMQ y los listeners del propio BFF hacen el trabajo; ese modo conserva el comportamiento de la fase anterior y **no envía correo**.
 
 ## Variables de entorno
 
@@ -96,15 +97,15 @@ Ejecuta `db/schema.sql` en **SQL Editor** (crea `informe`, `registro_informe` y 
 2. Colas *Standard* `informe-cola-1` e `informe-cola-2` (visibility timeout 60 s).
 3. En **cada cola** → *SNS subscriptions* → suscribirla a `informe-topic`.
 
-### 3. Amazon SES
-En **SES → Verified identities** verifica el correo remitente (`MAIL_FROM`) y, mientras la cuenta esté en *sandbox*, también el correo del destinatario. Cada correo recibe un mensaje de verificación que hay que aceptar.
+### 3. Gmail (contraseña de aplicación)
+El Learner Lab no permite usar SES, así que la Lambda 2 envía por SMTP con tu Gmail. En tu cuenta de Google activa la **verificación en 2 pasos** y luego crea una **contraseña de aplicación** (myaccount.google.com → Seguridad → Contraseñas de aplicaciones). Google entrega 16 caracteres; van en `GMAIL_APP_PASSWORD`. Es una credencial: nunca en el repo.
 
 ### 4. Lambdas (en el Lab se crean desde blueprint "Process messages in Amazon SQS", Node.js 20.x, rol **LabRole**)
 
 | Función | Cola (trigger) | Código | Variables |
 |---|---|---|---|
-| `informe-registrar` | `informe-cola-1` | `lambdas/lambda-1-registrar-solicitud/index.mjs` | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` |
-| `informe-generar` | `informe-cola-2` | `lambdas/lambda-2-generar-informe/index.mjs` | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `MAIL_FROM`, `MAIL_TO` (opcional) |
+| `informe-registrar` | `informe-cola-1` | `lambdas/lambda-1-register-request/index.mjs` | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` |
+| `informe-generar` | `informe-cola-2` | `lambdas/lambda-2-generate-report/index.mjs` | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `MAIL_TO` (opcional) |
 
 Pega el código en `index.mjs` → **Deploy**. Timeout 30 s. En cada trigger activa **Report batch item failures**.
 
@@ -115,8 +116,16 @@ Pega el código en `index.mjs` → **Deploy**. Timeout 30 s. En cada trigger act
 | `GET /api/health` | `http://<IP_EC2>:8083/api/health` | No | |
 | `POST /api/informes` | `http://<IP_EC2>:8083/api/informes` | Sí | Overwrite header `x-api-secret` |
 | `GET /api/informes` | `http://<IP_EC2>:8083/api/informes` | Sí | Overwrite header `x-api-secret` |
+| `POST /api/solicitudes` | `http://<IP_EC2>:8081/api/solicitudes` | Sí | Overwrite header `x-api-secret` |
+| `GET /api/solicitudes/disponibles` | `http://<IP_EC2>:8081/api/solicitudes/disponibles` | Sí | Overwrite header `x-api-secret` |
+| `POST /api/solicitudes/{id}/postulaciones` | `http://<IP_EC2>:8081/api/solicitudes/{id}/postulaciones` | Sí | Overwrite header `x-api-secret` |
+| `GET /api/admin/solicitudes` | `http://<IP_EC2>:8081/api/admin/solicitudes` | Sí | Overwrite header `x-api-secret` |
+| `GET /api/usuarios/perfil` | `http://<IP_EC2>:8082/api/usuarios/perfil` | Sí | Overwrite header `x-api-secret` |
+| `POST /api/auth/asignar-grupo` | `http://<IP_EC2>:8082/api/auth/asignar-grupo` | No (registro) | Overwrite header `x-api-secret` |
 
-CORS: orígenes `http://localhost:5173` + dominio de Vercel; métodos `GET, POST, OPTIONS`; headers `authorization, content-type`. Abre el puerto **8083** en el Security Group.
+CORS: orígenes `http://localhost:5173` + dominio de Vercel; métodos `GET, POST, OPTIONS`; headers `authorization, content-type`. Abre los puertos **8081, 8082 y 8083** en el Security Group (el Gateway no tiene IP fija, no se puede filtrar por IP).
+
+**Solo el Gateway entra.** Los tres servicios (BFF, ms-solicitudes y ms-usuarios) llevan un `ApiSecretFilter` que corre antes de la autenticación: sin el header `x-api-secret` correcto responden `401`, aunque el JWT sea válido. Todos reciben el mismo `API_SECRET` desde el `.env` de la EC2. Si se cambia el secreto, hay que actualizarlo en el `.env` **y** en el parameter mapping de cada ruta.
 
 ### 6. Verificar
 
@@ -126,6 +135,9 @@ curl -i $API/api/health                                          # 200
 curl -i -X POST $API/api/informes                                # 401 sin token
 curl -i -X POST $API/api/informes -H "Authorization: Bearer $TOKEN_NO_ADMIN"  # 403
 curl -i -X POST $API/api/informes -H "Authorization: Bearer $TOKEN_ADMIN" -H "Content-Type: application/json" -d '{}'  # 202
+curl -i http://<IP_EC2>:8083/api/informes                        # 401 directo al BFF, sin secreto
+curl -i http://<IP_EC2>:8081/api/admin/solicitudes -H "Authorization: Bearer $TOKEN_ADMIN"   # 401 directo a solicitudes
+curl -i http://<IP_EC2>:8082/api/usuarios/perfil -H "Authorization: Bearer $TOKEN_ADMIN"     # 401 directo a usuarios
 ```
 
 Evidencia: logs de ambas Lambdas en CloudWatch, mensajes en las colas, fila en `registro_informe`, informe en `GENERADO` y el correo recibido.
@@ -135,12 +147,12 @@ Evidencia: logs de ambas Lambdas en CloudWatch, mensajes en las colas, fila en `
 ```
 src/main/java/cl/goldenoddjobs/bff/
 ├── config/        SecurityConfig, ApiSecretFilter
-├── controller/    Health, Informe, Notice, Notificacion, ApiExceptionHandler
-├── dto/           InformeEvent, InformeRequest, NoticeRequest
+├── controller/    Health, Report, Notice, Notification, ApiExceptionHandler
+├── dto/           ReportEvent, ReportRequest, NoticeRequest
 ├── messaging/     InformePublisher (puerto) + Sns/Rabbit (adaptadores)
-├── model/         Informe, Notificacion, EstadoInforme
+├── model/         Report, Notification, ReportStatus (+ ReportStatusConverter)
 ├── repository/
-└── service/       InformeService, NoticeService, InformeGenerador
-lambdas/           lambda-1-registrar-solicitud, lambda-2-generar-informe, _test, _obsoleto
+└── service/       ReportService, NoticeService, ReportGenerator
+lambdas/           lambda-1-register-request, lambda-2-generate-report, _test, _obsoleto (old, can be deleted)
 db/schema.sql
 ```

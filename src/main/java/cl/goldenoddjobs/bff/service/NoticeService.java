@@ -1,9 +1,9 @@
 package cl.goldenoddjobs.bff.service;
 
-import cl.goldenoddjobs.bff.dto.InformeEvent;
 import cl.goldenoddjobs.bff.dto.NoticeRequest;
-import cl.goldenoddjobs.bff.model.Notificacion;
-import cl.goldenoddjobs.bff.repository.NotificacionRepository;
+import cl.goldenoddjobs.bff.dto.ReportEvent;
+import cl.goldenoddjobs.bff.model.Notification;
+import cl.goldenoddjobs.bff.repository.NotificationRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -13,44 +13,43 @@ import java.util.List;
 @Service
 public class NoticeService {
 
-    private final NotificacionRepository repository;
+    private final NotificationRepository repository;
 
-    public NoticeService(NotificacionRepository repository) {
+    public NoticeService(NotificationRepository repository) {
         this.repository = repository;
     }
 
-
-    public boolean registrar(NoticeRequest req) {
-        if (repository.existsByEventId(req.getEventId())) {
+    public boolean register(NoticeRequest request) {
+        if (repository.existsByEventId(request.getEventId())) {
             return false;
         }
-        Notificacion n = new Notificacion();
-        n.setEventId(req.getEventId());
-        n.setDestinatarioSub(req.getDestinatarioSub());
-        n.setTipo(req.getTipo());
-        n.setTitulo(req.getTitulo());
-        n.setMensaje(req.getMensaje());
-        n.setLeida(false);
-        n.setCreadaEn(Instant.now());
+        Notification notification = new Notification();
+        notification.setEventId(request.getEventId());
+        notification.setRecipientSub(request.getRecipientSub());
+        notification.setType(request.getType());
+        notification.setTitle(request.getTitle());
+        notification.setMessage(request.getMessage());
+        notification.setRead(false);
+        notification.setCreatedAt(Instant.now());
         try {
-            repository.save(n);
+            repository.save(notification);
             return true;
         } catch (DataIntegrityViolationException e) {
             return false;
         }
     }
 
-    public boolean registrarDesdeEvento(InformeEvent evento) {
-        NoticeRequest req = new NoticeRequest();
-        req.setEventId(evento.eventId());
-        req.setDestinatarioSub(evento.solicitanteSub());
-        req.setTipo(evento.tipo());
-        req.setTitulo("Informe procesado");
-        req.setMensaje("Tu informe " + evento.tipoInforme() + " (#" + evento.informeId() + ") fue procesado.");
-        return registrar(req);
+    public boolean registerFromEvent(ReportEvent event) {
+        NoticeRequest request = new NoticeRequest();
+        request.setEventId(event.eventId());
+        request.setRecipientSub(event.requesterSub());
+        request.setType(event.type());
+        request.setTitle("Informe procesado");
+        request.setMessage("Tu informe " + event.reportType() + " (#" + event.reportId() + ") fue procesado.");
+        return register(request);
     }
 
-    public List<Notificacion> listar(String sub) {
-        return repository.findByDestinatarioSubOrderByCreadaEnDesc(sub);
+    public List<Notification> list(String sub) {
+        return repository.findByRecipientSubOrderByCreatedAtDesc(sub);
     }
 }
