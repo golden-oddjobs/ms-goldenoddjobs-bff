@@ -1,158 +1,184 @@
-# ms-goldenoddjobs-bff
+# Golden-Oddjobs · ms-goldenoddjobs-bff (repo de la API)
 
-BFF (Backend For Frontend) de **Golden-Oddjobs**. Recibe la petición de generar un informe, la publica en un broker y responde de inmediato; el trabajo pesado lo hacen dos Lambdas de forma asíncrona.
+**Golden-Oddjobs** es un marketplace cloud native: un solicitante publica la app que necesita, un desarrollador la construye, el solicitante paga por una pasarela simulada y el pago desbloquea la descarga. Todas las operaciones quedan auditadas.
 
-Proyecto del ramo **Desarrollo Cloud Native I (DSY1107)**, Duoc UC.
+Este repo contiene el **BFF de informes** y la **documentación del sistema completo**, con el diagrama C4 nivel 2.
 
-## Flujo
+> Proyecto del ramo **Desarrollo Cloud Native I (DSY1107)**, Duoc UC · AWS Academy Learner Lab.
 
-1. El **administrador** pulsa "Generar informe" en el front (Vercel).
-2. La petición pasa por **API Gateway**, que valida el JWT de Cognito e inyecta el header secreto `x-api-secret`.
-3. El **BFF** (EC2) comprueba que el token pertenece al grupo `ADMIN`, guarda el informe como `PENDIENTE`, publica un evento en **SNS** y responde `202 Solicitud recibida con éxito`.
-4. SNS entrega el mismo evento a **dos colas SQS**:
+## Documentación del sistema
 
-| Cola | Lambda | Trabajo |
+| # | Documento | Contenido |
 |---|---|---|
-| 1 | `informe-registrar` (`lambdas/lambda-1-register-request`) | Guarda en Supabase **quién** pidió el informe y **cuándo** (tabla `registro_informe`) |
-| 2 | `informe-generar` (`lambdas/lambda-2-generate-report`) | Lee Supabase, genera el informe en **HTML**, lo **envía por correo** (Gmail por SMTP) y marca el informe `GENERADO` |
+| 1 | [Contexto y problema](docs/01-contexto-y-problema.md) | Problema, propuesta, objetivos y fuera de alcance |
+| 2 | [Requerimientos](docs/02-requerimientos.md) | 19 RF y 15 RNF, con cómo se cumple cada uno |
+| 3 | [Historias de usuario](docs/03-historias-de-usuario.md) | 11 HU agrupadas en épicas, con criterios de aceptación |
+| 4 | [Roles y alcance](docs/04-roles-y-alcance.md) | Grupos de Cognito, matriz de permisos y estados de una solicitud |
+| 5 | [Flujos](docs/05-flujos.md) | Registro, login, ciclo de la solicitud, **compra**, informe, auditoría y contrato de eventos |
+| 6 | [Arquitectura](docs/06-arquitectura.md) | **C1, C2**, despliegue, CI/CD, decisiones y seguridad |
+| — | [AGENTS.md](AGENTS.md) | Contexto para asistentes de IA que trabajen en el repo |
+
+## Repositorios (organización [`golden-oddjobs`](https://github.com/golden-oddjobs))
+
+| Repo | Qué es | Dónde corre |
+|---|---|---|
+| [`frontend-golden-oddjobs`](https://github.com/golden-oddjobs/frontend-golden-oddjobs) | SPA React + Vite | Vercel |
+| **`ms-goldenoddjobs-bff`** | Informes (SNS) + documentación del sistema | EC2 apps `:8083` |
+| [`ms-goldenoddjobs-solicitudes`](https://github.com/golden-oddjobs/ms-goldenoddjobs-solicitudes) | Ciclo de vida de solicitudes y descarga | EC2 apps `:8081` |
+| [`ms-goldenoddjobs-usuarios`](https://github.com/golden-oddjobs/ms-goldenoddjobs-usuarios) | Perfil y rol. Contiene el `docker-compose` de la EC2 apps | EC2 apps `:8082` |
+| [`ms-goldenoddjobs-payments`](https://github.com/golden-oddjobs/ms-goldenoddjobs-payments) | Pasarela de pagos simulada, productor de `pagos` | EC2 Kafka `:8084` |
+| [`golden-oddjobs-consumers`](https://github.com/golden-oddjobs/golden-oddjobs-consumers) | Kafka, Kafka UI y 3 consumers Node.js. Contiene el `docker-compose` de la EC2 Kafka | EC2 Kafka |
+| [`golden-oddjobs-lambdas`](https://github.com/golden-oddjobs/golden-oddjobs-lambdas) | 6 Lambdas Node.js y el SQL de Supabase | AWS Lambda |
+
+## C2: vista rápida
+
+El diagrama completo, con todas las conexiones, está en [docs/06-arquitectura.md](docs/06-arquitectura.md#c2-contenedores-sistema-completo-por-proveedor-cloud).
 
 ```mermaid
 flowchart LR
-    F["Front (Vercel)"] -- "JWT" --> G["API Gateway<br/>JWT Cognito + x-api-secret"]
-    G --> B["BFF (EC2)<br/>solo ADMIN"]
-    B -- "evento" --> S(("SNS"))
-    S --> Q1["SQS 1"]
-    S --> Q2["SQS 2"]
-    Q1 --> L1["Lambda 1<br/>registra usuario + fecha"]
-    Q2 --> L2["Lambda 2<br/>genera HTML + correo"]
-    L1 --> DB[("Supabase")]
-    L2 --> DB
-    L2 --> M["Gmail (SMTP)"]
-    B --> DB
+    subgraph VERCEL["☁️ Vercel"]
+        SPA["SPA React"]
+    end
+    subgraph AWS["☁️ AWS"]
+        COG["Cognito"]
+        GW["API Gateway"]
+        subgraph A["EC2 apps"]
+            SOL["ms-solicitudes"]
+            USR["ms-usuarios"]
+            BFF["BFF"]
+        end
+        subgraph K["EC2 Kafka"]
+            PAY["ms-payments"]
+            KF[("Kafka")]
+            CONS["c_logs · c_compras · c_desbloqueo"]
+        end
+        L["Lambdas"]
+        SNS(("SNS → 2 SQS"))
+        DDB[("DynamoDB")]
+    end
+    subgraph SUPA["☁️ Supabase"]
+        PG[("PostgreSQL")]
+    end
+    SPA --> COG
+    SPA --> GW
+    GW --> SOL & USR & BFF & PAY
+    GW --> L
+    PAY --> KF
+    SOL & USR & BFF --> KF
+    KF --> CONS --> L
+    L --> DDB & PG
+    BFF --> SNS --> L
+    SOL & PAY --> PG
 ```
 
-## Seguridad
+---
 
-- **API Gateway** valida el JWT de Cognito antes de dejar pasar la petición.
-- **Los servicios solo aceptan tráfico del Gateway**: con `BFF_ENFORCE_SECRET_ON_ALL=true` cualquier `/api/**` (menos `/api/health`) sin el header `x-api-secret` correcto recibe `401`. El Gateway agrega ese header con *parameter mapping* en las integraciones del BFF. La comparación es en tiempo constante.
-- **API key del Gateway**: `x-api-secret` es la API key compartida entre API Gateway y el BFF (los HTTP API de API Gateway no tienen API keys nativas; eso es solo de REST API). Se guarda en `API_SECRET`, nunca en el front ni en el repositorio.
-- **El BFF vuelve a validar el JWT** (firma, issuer, `client_id`, `token_use=access`) y exige el grupo `ADMIN` en `/api/informes` (`403` para cualquier otro rol). La regla está en dos capas: la URL en `SecurityConfig` y `@PreAuthorize("hasRole('ADMIN')")` en cada método de `ReportController`; el botón del front es solo una comodidad, no la seguridad.
-- Credenciales de Supabase y AWS solo por variables de entorno.
+## El BFF de informes
 
-## Endpoints
+Recibe la petición del administrador, la guarda como `PENDIENTE`, la publica en **SNS** y responde `202` de inmediato. Dos colas **SQS** reparten el trabajo entre dos Lambdas: una registra quién pidió el informe y la otra lo genera y lo envía por correo. Además, cada petición se registra en la auditoría (`REPORT_REQUESTED` en Kafka).
+
+### C3: componentes
+
+```mermaid
+flowchart TB
+    GW["API Gateway"] --> F
+
+    subgraph BFF["ms-goldenoddjobs-bff · Spring Boot 3 · Java 21"]
+        F["ApiSecretFilter<br/><i>[Filtro]</i><br/>401 sin x-api-secret"]
+        SEC["SecurityConfig<br/><i>[Config]</i><br/>JWT Cognito → ROLE_*"]
+        RC["ReportController<br/><i>[REST]</i><br/>POST/GET /api/informes · ADMIN"]
+        HC["HealthController<br/><i>[REST]</i><br/>GET /api/health"]
+        EH["ApiExceptionHandler"]
+        RS["ReportService<br/><i>[Servicio]</i>"]
+        RG["ReportGenerator<br/><i>[Servicio]</i><br/>resumen (modo rabbit)"]
+        RP["ReportPublisher<br/><i>[Puerto]</i>"]
+        SNSP["SnsReportPublisher<br/><i>[Adaptador]</i>"]
+        RBP["RabbitReportPublisher<br/><i>[Adaptador alternativo]</i>"]
+        EP["EventPublisher<br/><i>[Puerto]</i>"]
+        KEP["KafkaEventPublisher<br/><i>[Adaptador]</i>"]
+        RR["ReportRepository<br/><i>[JPA]</i>"]
+        DTO["DTOs: ReportRequest, ReportEvent<br/>Modelo: Report, ReportStatus"]
+    end
+
+    F --> SEC --> RC
+    RC --> RS
+    RS --> RR
+    RS --> RP
+    RS --> EP
+    RS --> RG
+    RP -.-> SNSP
+    RP -.-> RBP
+    EP -.-> KEP
+    RR --> PG[("Supabase · informe")]
+    SNSP --> SNS(("SNS informe-topic"))
+    KEP --> KF[("Kafka · operaciones")]
+```
+
+### Endpoints
 
 | Método | Ruta | Protección | Respuesta |
 |---|---|---|---|
-| GET | `/api/health` | Pública | `200` con estado y broker |
-| POST | `/api/informes` | JWT + grupo `ADMIN` + `x-api-secret` | `202` "Solicitud recibida con éxito" |
-| GET | `/api/informes` | JWT + grupo `ADMIN` + `x-api-secret` | `200` lista de informes |
+| GET | `/api/health` | Pública | `200` |
+| POST | `/api/informes` | JWT + `ADMIN` + `x-api-secret` | `202` "Solicitud recibida con éxito" |
+| GET | `/api/informes` | JWT + `ADMIN` + `x-api-secret` | `200` lista de informes |
 
-`/api/notice` y `/api/notificaciones` siguen en el código (fase anterior) pero ya no forman parte del flujo ni se publican en el Gateway.
+`/api/notice` y `/api/notificaciones` siguen en el código desde la fase anterior, pero ya no se publican en el Gateway.
 
-Cuerpo opcional de `POST /api/informes`: `{ "email": "...", "nombre": "..." }`. El front lo envía desde el ID token porque el access token de Cognito no trae el correo. Si el token trae `email`, tiene prioridad.
+### Variables de entorno
 
-## Evento
+Ver `.env.example`. Las principales:
+- `SUPABASE_DB_URL`, `SUPABASE_DB_USER`, `SUPABASE_DB_PASSWORD`.
+- `COGNITO_USER_POOL_ID`, `COGNITO_APP_CLIENT_ID`.
+- `API_SECRET`.
+- `SNS_TOPIC_ARN` y `MESSAGING_PROVIDER` (`sns` o `rabbit`).
+- `KAFKA_BOOTSTRAP_SERVERS` y `EVENTS_ENABLED`.
 
-```json
-{
-  "eventId": "6f1c...",
-  "tipo": "INFORME_SOLICITADO",
-  "informeId": 7,
-  "solicitanteSub": "<sub de Cognito>",
-  "solicitanteNombre": "Ana Admin",
-  "email": "ana@correo.cl",
-  "tipoInforme": "RESUMEN_GENERAL",
-  "solicitadoEn": "2026-10-14T13:00:00Z"
-}
-```
-
-Ambas Lambdas son idempotentes por `eventId` y usan `ReportBatchItemFailures`: si SQS entrega un mensaje dos veces no se duplica la fila ni el correo, y si algo falla solo se reintenta ese mensaje.
-
-## Broker intercambiable
-
-El código solo conoce la interfaz `ReportPublisher`. `MESSAGING_PROVIDER=sns` (por defecto) publica en SNS. `MESSAGING_PROVIDER=rabbit` publica en un exchange RabbitMQ y los listeners del propio BFF hacen el trabajo; ese modo conserva el comportamiento de la fase anterior y **no envía correo**.
-
-## Variables de entorno
-
-Ver `.env.example`. Las credenciales del Learner Lab (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`) cambian en cada sesión.
-
-## Correr y probar
+### Probar y desplegar
 
 ```bash
-cp .env.example .env
-mvn test                          # pruebas Java
-node lambdas/_test/run.mjs        # pruebas de las Lambdas, sin AWS
-mvn spring-boot:run               # con las variables exportadas
+mvn clean test        # pruebas unitarias (también corren en GitHub Actions)
 ```
 
-En la EC2 se levanta junto a los otros servicios con `ms-goldenoddjobs-usuarios/infra/docker-compose.yml`.
+Cada push a `main` ejecuta `.github/workflows/ci-cd.yml`:
+1. **test** (`ubuntu-latest`): corre `mvn -B clean test`.
+2. **deploy** (runner self-hosted `apps`): hace `git pull` en la EC2, ejecuta `docker-compose up -d --build --force-recreate --no-deps ms-goldenoddjobs-bff` y espera el log `Started BffApplication`.
 
-## Montaje en AWS (Learner Lab)
+Las Lambdas de informes (`informe-registrar` e `informe-generar`) se mantienen en [`golden-oddjobs-lambdas`](https://github.com/golden-oddjobs/golden-oddjobs-lambdas). La carpeta `lambdas/` de este repo es la copia original de la fase anterior.
 
-### 1. Supabase
-Ejecuta `db/schema.sql` en **SQL Editor** (crea `informe`, `registro_informe` y `notificacion`). Anota la Project URL y la **service_role key**.
+### Rutas de API Gateway (todas)
 
-### 2. SNS + 2 colas SQS
-1. Topic *Standard* `informe-topic`. Su ARN va en `SNS_TOPIC_ARN`.
-2. Colas *Standard* `informe-cola-1` e `informe-cola-2` (visibility timeout 60 s).
-3. En **cada cola** → *SNS subscriptions* → suscribirla a `informe-topic`.
+Todas usan el authorizer `cognito-jwt` y el parameter mapping `header.x-api-secret` (*Overwrite*), salvo las excepciones indicadas.
 
-### 3. Gmail (contraseña de aplicación)
-El Learner Lab no permite usar SES, así que la Lambda 2 envía por SMTP con tu Gmail. En tu cuenta de Google activa la **verificación en 2 pasos** y luego crea una **contraseña de aplicación** (myaccount.google.com → Seguridad → Contraseñas de aplicaciones). Google entrega 16 caracteres; van en `GMAIL_APP_PASSWORD`. Es una credencial: nunca en el repo.
+| Ruta | Integración |
+|---|---|
+| `GET /api/health` | `http://<EC2_APPS>:8083/api/health` (sin JWT) |
+| `POST`, `GET /api/informes` | `http://<EC2_APPS>:8083/api/informes` |
+| `POST /api/solicitudes` | `http://<EC2_APPS>:8081/api/solicitudes` |
+| `GET /api/solicitudes/mias` · `/disponibles` · `/asignadas` | `http://<EC2_APPS>:8081/api/solicitudes/...` |
+| `GET /api/solicitudes/{id}` · `/{id}/descarga` | `http://<EC2_APPS>:8081/api/solicitudes/{id}...` |
+| `POST /api/solicitudes/{id}/aceptar` · `/{id}/entregar` | `http://<EC2_APPS>:8081/api/solicitudes/{id}/...` |
+| `GET /api/admin/solicitudes` | `http://<EC2_APPS>:8081/api/admin/solicitudes` |
+| `GET /api/usuarios/perfil` | `http://<EC2_APPS>:8082/api/usuarios/perfil` |
+| `POST /api/auth/asignar-grupo` | `http://<EC2_APPS>:8082/api/auth/asignar-grupo` (sin JWT: se usa al registrarse) |
+| `POST /api/pagos` · `GET /api/pagos/mis-compras` | `http://<EC2_KAFKA>:8084/api/pagos...` |
+| `GET /api/audit` | Lambda `golden-audit-reader`, payload 2.0 (sin `x-api-secret`) |
 
-### 4. Lambdas (en el Lab se crean desde blueprint "Process messages in Amazon SQS", Node.js 20.x, rol **LabRole**)
+CORS: orígenes `http://localhost:5173` y el dominio de Vercel; métodos `GET, POST, OPTIONS`; headers `authorization, content-type`.
 
-| Función | Cola (trigger) | Código | Variables |
-|---|---|---|---|
-| `informe-registrar` | `informe-cola-1` | `lambdas/lambda-1-register-request/index.mjs` | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` |
-| `informe-generar` | `informe-cola-2` | `lambdas/lambda-2-generate-report/index.mjs` | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `MAIL_TO` (opcional) |
+### Montaje de informes en AWS
 
-Pega el código en `index.mjs` → **Deploy**. Timeout 30 s. En cada trigger activa **Report batch item failures**.
+1. **Supabase:** ejecuta `db/schema.sql` en el SQL Editor.
+2. **SNS + SQS:**
+   - Crea el topic Standard `informe-topic`.
+   - Crea las colas `informe-cola-1` e `informe-cola-2` (visibility timeout 60 s) y suscribe cada una al topic.
+3. **Gmail:** activa la verificación en 2 pasos y crea una contraseña de aplicación. Va en `GMAIL_APP_PASSWORD` de la Lambda, nunca en el repo.
+4. **Lambdas:** créalas desde el blueprint "Process messages in Amazon SQS" con el rol **LabRole**. Cada una con su cola como trigger y **Report batch item failures** activado.
+   - Después de un reinicio del Lab, revisa que los triggers sigan *Enabled*.
 
-### 5. API Gateway
-
-| Ruta | Integración | Authorizer JWT | Parameter mapping |
-|---|---|---|---|
-| `GET /api/health` | `http://<IP_EC2>:8083/api/health` | No | |
-| `POST /api/informes` | `http://<IP_EC2>:8083/api/informes` | Sí | Overwrite header `x-api-secret` |
-| `GET /api/informes` | `http://<IP_EC2>:8083/api/informes` | Sí | Overwrite header `x-api-secret` |
-| `POST /api/solicitudes` | `http://<IP_EC2>:8081/api/solicitudes` | Sí | Overwrite header `x-api-secret` |
-| `GET /api/solicitudes/disponibles` | `http://<IP_EC2>:8081/api/solicitudes/disponibles` | Sí | Overwrite header `x-api-secret` |
-| `POST /api/solicitudes/{id}/postulaciones` | `http://<IP_EC2>:8081/api/solicitudes/{id}/postulaciones` | Sí | Overwrite header `x-api-secret` |
-| `GET /api/admin/solicitudes` | `http://<IP_EC2>:8081/api/admin/solicitudes` | Sí | Overwrite header `x-api-secret` |
-| `GET /api/usuarios/perfil` | `http://<IP_EC2>:8082/api/usuarios/perfil` | Sí | Overwrite header `x-api-secret` |
-| `POST /api/auth/asignar-grupo` | `http://<IP_EC2>:8082/api/auth/asignar-grupo` | No (registro) | Overwrite header `x-api-secret` |
-
-CORS: orígenes `http://localhost:5173` + dominio de Vercel; métodos `GET, POST, OPTIONS`; headers `authorization, content-type`. Abre los puertos **8081, 8082 y 8083** en el Security Group (el Gateway no tiene IP fija, no se puede filtrar por IP).
-
-**Solo el Gateway entra.** Los tres servicios (BFF, ms-solicitudes y ms-usuarios) llevan un `ApiSecretFilter` que corre antes de la autenticación: sin el header `x-api-secret` correcto responden `401`, aunque el JWT sea válido. Todos reciben el mismo `API_SECRET` desde el `.env` de la EC2. Si se cambia el secreto, hay que actualizarlo en el `.env` **y** en el parameter mapping de cada ruta.
-
-### 6. Verificar
+### Verificar que nada se salta el Gateway
 
 ```bash
-API=https://<api-id>.execute-api.us-east-1.amazonaws.com
-curl -i $API/api/health                                          # 200
-curl -i -X POST $API/api/informes                                # 401 sin token
-curl -i -X POST $API/api/informes -H "Authorization: Bearer $TOKEN_NO_ADMIN"  # 403
-curl -i -X POST $API/api/informes -H "Authorization: Bearer $TOKEN_ADMIN" -H "Content-Type: application/json" -d '{}'  # 202
-curl -i http://<IP_EC2>:8083/api/informes                        # 401 directo al BFF, sin secreto
-curl -i http://<IP_EC2>:8081/api/admin/solicitudes -H "Authorization: Bearer $TOKEN_ADMIN"   # 401 directo a solicitudes
-curl -i http://<IP_EC2>:8082/api/usuarios/perfil -H "Authorization: Bearer $TOKEN_ADMIN"     # 401 directo a usuarios
-```
-
-Evidencia: logs de ambas Lambdas en CloudWatch, mensajes en las colas, fila en `registro_informe`, informe en `GENERADO` y el correo recibido.
-
-## Estructura
-
-```
-src/main/java/cl/goldenoddjobs/bff/
-├── config/        SecurityConfig, ApiSecretFilter
-├── controller/    Health, Report, Notice, Notification, ApiExceptionHandler
-├── dto/           ReportEvent, ReportRequest, NoticeRequest
-├── messaging/     InformePublisher (puerto) + Sns/Rabbit (adaptadores)
-├── model/         Report, Notification, ReportStatus (+ ReportStatusConverter)
-├── repository/
-└── service/       ReportService, NoticeService, ReportGenerator
-lambdas/           lambda-1-register-request, lambda-2-generate-report, _test, _obsoleto (old, can be deleted)
-db/schema.sql
+curl -i $API/api/informes                                     # 401 sin token (Gateway)
+curl -i $API/api/informes -H "Authorization: Bearer $NO_ADMIN" # 403 (BFF)
+curl -i http://<EC2_APPS>:8083/api/informes                   # 401 directo a la EC2, sin x-api-secret
 ```
