@@ -1,6 +1,8 @@
 package cl.goldenoddjobs.bff.service;
 
 import cl.goldenoddjobs.bff.dto.ReportEvent;
+import cl.goldenoddjobs.bff.events.EventPublisher;
+import cl.goldenoddjobs.bff.events.OperationEvent;
 import cl.goldenoddjobs.bff.messaging.MessagingException;
 import cl.goldenoddjobs.bff.messaging.ReportPublisher;
 import cl.goldenoddjobs.bff.model.Report;
@@ -22,6 +24,7 @@ class ReportServiceTest {
     private ReportRepository repository;
     private ReportPublisher publisher;
     private ReportGenerator generator;
+    private EventPublisher events;
     private ReportService service;
 
     @BeforeEach
@@ -29,7 +32,8 @@ class ReportServiceTest {
         repository = mock(ReportRepository.class);
         publisher = mock(ReportPublisher.class);
         generator = mock(ReportGenerator.class);
-        service = new ReportService(repository, publisher, generator);
+        events = mock(EventPublisher.class);
+        service = new ReportService(repository, publisher, generator, events);
         when(repository.save(any(Report.class))).thenAnswer(invocation -> {
             Report report = invocation.getArgument(0);
             if (report.getId() == null) report.setId(7L);
@@ -51,6 +55,18 @@ class ReportServiceTest {
         assertEquals("Ana Admin", captor.getValue().requesterName());
         assertEquals("a@b.cl", captor.getValue().email());
         assertEquals(ReportEvent.TYPE_REPORT_REQUESTED, captor.getValue().type());
+    }
+
+    @Test
+    void requestingAReportIsWrittenToTheAuditLog() {
+        service.requestReport("sub-1", "Ana Admin", "a@b.cl", null);
+
+        ArgumentCaptor<OperationEvent> captor = ArgumentCaptor.forClass(OperationEvent.class);
+        verify(events).publish(captor.capture());
+        assertEquals("REPORT_REQUESTED", captor.getValue().type());
+        assertEquals("a@b.cl", captor.getValue().actor().email());
+        assertEquals("ADMIN", captor.getValue().actor().role());
+        assertEquals("7", captor.getValue().entity().id());
     }
 
     @Test

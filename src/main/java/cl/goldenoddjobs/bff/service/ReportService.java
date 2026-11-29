@@ -1,6 +1,8 @@
 package cl.goldenoddjobs.bff.service;
 
 import cl.goldenoddjobs.bff.dto.ReportEvent;
+import cl.goldenoddjobs.bff.events.EventPublisher;
+import cl.goldenoddjobs.bff.events.OperationEvent;
 import cl.goldenoddjobs.bff.messaging.MessagingException;
 import cl.goldenoddjobs.bff.messaging.ReportPublisher;
 import cl.goldenoddjobs.bff.model.Report;
@@ -20,11 +22,14 @@ public class ReportService {
     private final ReportRepository repository;
     private final ReportPublisher publisher;
     private final ReportGenerator generator;
+    private final EventPublisher events;
 
-    public ReportService(ReportRepository repository, ReportPublisher publisher, ReportGenerator generator) {
+    public ReportService(ReportRepository repository, ReportPublisher publisher, ReportGenerator generator,
+                         EventPublisher events) {
         this.repository = repository;
         this.publisher = publisher;
         this.generator = generator;
+        this.events = events;
     }
 
     public Report requestReport(String sub, String name, String email, String reportType) {
@@ -55,6 +60,9 @@ public class ReportService {
             repository.save(report);
             throw e;
         }
+        // Audit log (Kafka "operaciones"): only ADMIN can reach this method.
+        events.publish(OperationEvent.of("REPORT_REQUESTED", new OperationEvent.Actor(sub, email, "ADMIN"),
+                "report", report.getId(), OperationEvent.data("tipoInforme", report.getReportType())));
         return report;
     }
 

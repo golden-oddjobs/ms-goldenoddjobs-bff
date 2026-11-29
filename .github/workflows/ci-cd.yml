@@ -1,0 +1,52 @@
+# CI/CD: tests on a GitHub-hosted runner, then deploy on the EC2 through its self-hosted runner.
+# The runner lives inside the EC2 (label "apps"), so no SSH port or AWS keys are needed.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Unit tests
+        run: mvn -B clean test
+
+  deploy:
+    needs: test
+    runs-on: [self-hosted, apps]
+    steps:
+      - name: Pull the new code
+        run: |
+          cd ~/golden-oddjobs/ms-goldenoddjobs-bff
+          git pull --ff-only
+
+      - name: Rebuild and restart ms-goldenoddjobs-bff
+        working-directory: /home/ec2-user/golden-oddjobs/ms-goldenoddjobs-usuarios/infra
+        run: docker-compose up -d --build ms-goldenoddjobs-bff
+
+      - name: Wait until the service has started
+        working-directory: /home/ec2-user/golden-oddjobs/ms-goldenoddjobs-usuarios/infra
+        run: |
+          cid=$(docker-compose ps -q ms-goldenoddjobs-bff)
+          for i in $(seq 1 24); do
+            if docker logs --since 5m "$cid" 2>&1 | grep -q "Started .*Application"; then
+              echo "ms-goldenoddjobs-bff is up"; exit 0
+            fi
+            sleep 5
+          done
+          echo "ms-goldenoddjobs-bff did not start in 2 minutes:"
+          docker logs --tail 60 "$cid"
+          exit 1
