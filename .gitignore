@@ -8,3 +8,6 @@ target/
 .DS_Store
 node_modules/
 .github/modernize/
+
+# Llaves SSH de AWS: nunca al repo
+*.pem
