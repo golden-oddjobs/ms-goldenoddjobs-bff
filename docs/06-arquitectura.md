@@ -124,7 +124,8 @@ flowchart TB
 | ms-solicitudes, ms-usuarios, BFF | EC2 apps (`10.0.0.35`, Elastic IP) | GitHub Actions: `test` en `ubuntu-latest` → `deploy` en el runner self-hosted `apps` (`git pull` + `docker-compose up -d --build --force-recreate --no-deps`) |
 | Kafka, Kafka UI, consumers, ms-payments | EC2 golden-kafka (`10.0.0.222`, Elastic IP) | GitHub Actions → runner self-hosted `kafka` |
 | 6 Lambdas | AWS Lambda | GitHub Actions → runner `kafka` → `aws lambda update-function-code`, con las credenciales del rol de la instancia (LabRole) |
-| Supabase, DynamoDB, SNS/SQS, Cognito, API Gateway | Servicios gestionados | Configuración manual documentada en cada README |
+| VPC, EC2, DynamoDB, SNS/SQS, Lambdas, Cognito, API Gateway, CloudWatch y variables de Vercel | AWS y Vercel | Infraestructura como código con OpenTofu en [`golden-oddjobs-infra`](https://github.com/golden-oddjobs/golden-oddjobs-infra): `scripts/up.sh` recrea todo después de un reset del lab |
+| Supabase | Servicio gestionado, fuera del lab | Schema con los SQL de este repo y de `golden-oddjobs-lambdas`. También guarda el state cifrado de OpenTofu |
 
 ```mermaid
 flowchart LR
@@ -137,6 +138,8 @@ flowchart LR
     R2 --> C3["aws lambda update-function-code"]
     GH --> V["Vercel (front)"]
 ```
+
+**Infraestructura como código:** todo lo de AWS (red, EC2 con su bootstrap, Cognito, API Gateway, mensajería, DynamoDB, alarmas y dashboard de CloudWatch) y las variables del front en Vercel están en [`golden-oddjobs-infra`](https://github.com/golden-oddjobs/golden-oddjobs-infra). Cada EC2 nueva instala Docker, clona sus repos, lee su `.env` desde SSM, levanta el stack y registra su runner sola.
 
 **Por qué runners self-hosted y no SSH desde GitHub:** el Learner Lab rota las credenciales de AWS en cada sesión. El runner dentro de la EC2 usa el rol de la instancia, así que no hay que guardar credenciales temporales ni el `.pem` en GitHub, y tampoco abrir SSH para los deploys. Los runners están registrados en la **organización**, así que un solo runner por EC2 atiende a todos los repos que despliegan ahí.
 
@@ -171,6 +174,8 @@ flowchart LR
 | D8 | Idempotencia por `eventId` en cada escritura | Exactly-once de Kafka | Más simple, y funciona también ante reintentos del consumer o de SQS |
 | D9 | Supabase pooler en modo transacción (`:6543`, `prepareThreshold=0`) para ms-payments | Modo sesión (`:5432`) | El modo sesión permite solo 15 clientes entre todos los servicios |
 | D10 | Refrescos programados en la UI | Polling constante | Menos carga y menos costo, con la misma sensación de tiempo real |
+| D11 | Infraestructura como código (OpenTofu) | Montaje manual desde la consola | Un reset del Learner Lab borra todo; con IaC el entorno se recrea con un comando. Detalle en el [ADR 0001](https://github.com/golden-oddjobs/golden-oddjobs-infra/blob/main/docs/adr/0001-infraestructura-como-codigo.md) |
+| D12 | Configuración en SSM y rol de instancia en ambas EC2 | `.env` escrito a mano con claves temporales | Las claves del lab rotan en cada sesión y no deben vivir en disco |
 
 ## Seguridad en capas
 
