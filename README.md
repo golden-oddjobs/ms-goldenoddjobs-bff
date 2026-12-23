@@ -29,6 +29,7 @@ Este repo contiene el **BFF de informes** y la **documentación del sistema comp
 | [`ms-goldenoddjobs-payments`](https://github.com/golden-oddjobs/ms-goldenoddjobs-payments) | Pasarela de pagos simulada, productor de `pagos` | EC2 Kafka `:8084` |
 | [`golden-oddjobs-consumers`](https://github.com/golden-oddjobs/golden-oddjobs-consumers) | Kafka, Kafka UI y 3 consumers Node.js. Contiene el `docker-compose` de la EC2 Kafka | EC2 Kafka |
 | [`golden-oddjobs-lambdas`](https://github.com/golden-oddjobs/golden-oddjobs-lambdas) | 6 Lambdas Node.js y el SQL de Supabase | AWS Lambda |
+| [`golden-oddjobs-infra`](https://github.com/golden-oddjobs/golden-oddjobs-infra) | Infraestructura como código (OpenTofu): AWS completo y variables de Vercel | AWS y Vercel |
 
 ## C2: vista rápida
 
@@ -143,7 +144,7 @@ Cada push a `main` ejecuta `.github/workflows/ci-cd.yml`:
 1. **test** (`ubuntu-latest`): corre `mvn -B clean test`.
 2. **deploy** (runner self-hosted `apps`): hace `git pull` en la EC2, ejecuta `docker-compose up -d --build --force-recreate --no-deps ms-goldenoddjobs-bff` y espera el log `Started BffApplication`.
 
-Las Lambdas de informes (`informe-registrar` e `informe-generar`) se mantienen en [`golden-oddjobs-lambdas`](https://github.com/golden-oddjobs/golden-oddjobs-lambdas). La carpeta `lambdas/` de este repo es la copia original de la fase anterior.
+Las Lambdas de informes (`informe-registrar` e `informe-generar`) se mantienen en [`golden-oddjobs-lambdas`](https://github.com/golden-oddjobs/golden-oddjobs-lambdas).
 
 ### Rutas de API Gateway (todas)
 

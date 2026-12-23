@@ -11,10 +11,8 @@ create table if not exists informe (
     generado_en     timestamptz
 );
 
--- Si la tabla informe ya existía de antes, agrega la columna nueva
 alter table informe add column if not exists solicitante_nombre varchar(255);
 
--- Lambda 1 escribe aquí quién pidió cada informe y cuándo
 create table if not exists registro_informe (
     id              bigserial primary key,
     event_id        uuid         not null unique,
